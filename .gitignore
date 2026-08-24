@@ -1,0 +1,12 @@
+node_modules/
+dist/
+threeport-out/
+*.log
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+Library/
+Temp/
+Logs/
+obj/

@@ -1,0 +1,202 @@
+# Validation evidence
+
+Date: 2026-08-24 (Asia/Seoul)
+Reference input: `examples/img2threejs-prop.ts` → `createDemoCrate`
+
+This file separates build, format validation, and target-application evidence. It is not a claim about assets that were not tested.
+
+## Environment
+
+| Layer | Version |
+|---|---|
+| OS | Windows 11 |
+| Node.js | 22.17.0 |
+| Three.js | 0.185.1 |
+| Browser runtime | Microsoft Edge (installed system browser) |
+| Khronos glTF Validator npm package | 2.0.0-dev.3.10 |
+| Blender | 4.5.0 |
+| Unity Editor | 6000.0.40f1 |
+| Unity glTFast | 6.12.1 |
+
+## Results
+
+| Check | Result | Evidence |
+|---|---|---|
+| TypeScript build | PASS | `tsc -p tsconfig.json`, exit 0 |
+| npm dependency audit | PASS | 61 packages audited, 0 vulnerabilities |
+| End-to-end integration tests | PASS | 2 tests, 2 passes, parent exit 0 |
+| Repeat-export safety | PASS | default refusal exit 8; `--overwrite` replaced the complete validated set |
+| Structured CLI errors | PASS | usage exit 2, factory exit 3, audit blocker exit 5, JSON output parsed |
+| Unsupported ShaderMaterial negative case | PASS | blocked with `SHADER_MATERIAL_UNSUPPORTED`; no final GLB |
+| GLB standard validation | PASS | 0 errors, 0 warnings, 0 infos, 0 hints |
+| Blender background import | PASS | Blender process exit 0 |
+| Unity glTFast import | PASS | Unity process exit 0 |
+| Unity threeport Prefab package | PASS | Runtime/Editor asmdefs compile; headless process exit 0; socket + BoxCollider inspected |
+
+Reference GLB:
+
+```text
+bytes: 3256
+sha256: 90371a8d5502b62cfcae8d5d88326e7846c08e0fe3f116098dc8b549266787ba
+objects: 4
+meshes: 1
+materials: 1
+textures: 1
+triangles: 12
+boundsSourceUnits: [1, 1, 1]
+```
+
+### Blender 4.5 result
+
+```json
+{
+  "status": "pass",
+  "blenderVersion": "4.5.0",
+  "objects": 4,
+  "meshes": 1,
+  "materials": 1,
+  "triangles": 12,
+  "objectNames": [
+    "DemoCrate",
+    "crate-body",
+    "crate-body-mesh",
+    "socket-top"
+  ]
+}
+```
+
+### Unity 6 result
+
+The GLB was copied into a temporary Unity project with the official glTFast package and imported through its `ScriptedImporter`. An Editor CLI method loaded the produced GameObject asset and inspected the imported hierarchy.
+
+```json
+{
+  "status": "pass",
+  "unityVersion": "6000.0.40f1",
+  "gltfastVersion": "6.12.1",
+  "transforms": 4,
+  "meshes": 1,
+  "materials": 1,
+  "triangles": 12,
+  "texturedMaterials": 1,
+  "names": [
+    "crate-body",
+    "crate-body-mesh",
+    "demo-crate",
+    "socket-top"
+  ]
+}
+```
+
+The Unity process ended with exit code 0. The same reference GLB was re-exported and rechecked in Blender and Unity after the CLI/audit usability hardening on 2026-08-24. The result proves structural import for this reference asset; it does not prove in-game appearance on every render pipeline or device.
+
+### Unity threeport Prefab consumer
+
+The local `unity/` package was added to the same disposable Unity project through a `file:` package reference. Unity resolved `com.unity.cloud.gltfast@6.12.1` and `com.unity.nuget.newtonsoft-json@3.2.2`, compiled the Runtime and Editor assembly definitions, imported the GLB, and ran the package's headless entry point.
+
+Command shape (the method calls `EditorApplication.Exit` so `-quit` is intentionally omitted):
+
+```powershell
+Unity.exe -batchmode -nographics `
+  -projectPath .\work\threeport-unity-validation `
+  -threeportGlb Assets/prefab-crate-offset.glb `
+  -threeportPrefabReport .\work\threeport-unity-prefab-offset-final.json `
+  -executeMethod ThreePortPrefabValidation.Run `
+  -logFile .\work\threeport-unity-prefab-offset-final.log
+```
+
+The real Unity process exit code was `0`. The fixture sidecar declared the nonzero glTF/Three.js offset `[0.25, 0.1, -0.2]`; the inspected Unity Prefab contains `[-0.25, 0.1, -0.2]` after the required X conversion. The log contains `THREEPORT_PREFAB_VALIDATION_PASS`, and the inspected artifact was `Assets/prefab-crate-offset.prefab`:
+
+```json
+{
+  "status": "pass",
+  "unityVersion": "6000.0.40f1",
+  "packageVersion": "0.1.0",
+  "transforms": 4,
+  "sockets": 1,
+  "boxColliders": 1,
+  "sphereColliders": 0,
+  "capsuleColliders": 0,
+  "trigger": false,
+  "boxCenter": [-0.25, 0.1, -0.2],
+  "boxSize": [1, 1, 1],
+  "names": ["crate-body", "crate-body-mesh", "prefab-crate-offset", "socket-top"]
+}
+```
+
+The float parser was then regression-tested with `CultureInfo.CurrentCulture` and `CurrentUICulture` forced to `de-DE`. Unity again exited `0`, preserved the JSON decimal values, and produced collider center `[-0.25, 0.1, -0.2]`. Evidence: `work/threeport-unity-prefab-review-final.log` and `work/threeport-unity-prefab-review-final.json`.
+
+The negative paths were also run: `report.status: "error"`, a sidecar/report target mismatch, an outside-`Application.dataPath` path, and an unresolved declared socket each made Unity exit `1` without creating a Prefab. A second successful run created `Assets/prefab-crate-offset 1.prefab`, proving existing Prefabs are not overwritten.
+
+## glTFast version finding
+
+On Unity `6000.0.40f1`, the following package attempts were recorded before choosing the passing version:
+
+| glTFast | Package compile | Finding |
+|---|---|---|
+| 6.19.0 | FAIL | `ReadOnlySpan<byte>` could not be passed to the available `Texture2D.LoadImage` overload |
+| 6.18.0 | FAIL | same API mismatch |
+| 6.16.0 | FAIL | same API mismatch in `GltfImport.cs` |
+| 6.12.1 | PASS | package compile and reference GLB import both succeeded |
+
+This is an Editor patch/package compatibility result, not a defect in the generated GLB. Newer Unity patches may support newer glTFast releases. CI should pin the exact pair it validates.
+
+## Reproduction
+
+Build and core test:
+
+```powershell
+npm install
+npm test
+```
+
+Blender-gated export:
+
+```powershell
+node .\dist\cli.js export .\examples\img2threejs-prop.ts `
+  --factory createDemoCrate `
+  --target blender `
+  --out-dir .\threeport-out `
+  --blender-executable "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
+```
+
+The assertion helper used to inspect the generated Prefab lives only in the disposable validation project; the shipped package exposes `Threeport.Editor.ThreeportPrefabBuilder.BuildFromCommandLine` for headless creation. A separate per-asset Unity verification/report command remains a demand-gated follow-up.
+
+## External GLB Unity import smoke test
+
+On 2026-08-24, a user-supplied Blender-authored GLB was checked through the same target-side path. This 12,350,880-byte file was not produced by threeport, so the result validates the Unity/glTFast import route rather than threeport's factory export path.
+
+Khronos validation completed with 0 errors and 1 warning: the material used a normal map but the source primitive did not include tangents. Unity glTFast generated a complete tangent array during import.
+
+```json
+{
+  "status": "pass",
+  "unityProcessExitCode": 0,
+  "unityVersion": "6000.0.40f1",
+  "gltfastVersion": "6.12.1",
+  "transforms": 1,
+  "meshes": 1,
+  "skinnedMeshes": 0,
+  "materials": 1,
+  "textures": 4,
+  "vertices": 19377,
+  "triangles": 30439,
+  "meshesWithNormals": 1,
+  "meshesWithTangents": 1,
+  "animationClips": 0,
+  "boundsMeters": [1.8995, 0.7610, 0.9201]
+}
+```
+
+The CLI result proves structural Editor import. It does not prove visual equivalence under a particular render pipeline. Since X is the longest axis in both the source GLB and Unity bounds, an upright-use assumption should be checked visually rather than silently corrected by the pipeline.
+
+## Not verified
+
+- visual pixel comparison between Three.js, Blender, and Unity;
+- URP/HDRP/Built-in render-pipeline equivalence;
+- mobile or console rendering;
+- files above 25 MB;
+- arbitrary third-party generated factories;
+- skinning, animation, ShaderMaterial, displacement baking, or LOD;
+- automatic collider inference, mass inference, axis correction, or render-pipeline material equivalence;
+- character, animation, mesh-collider, or gameplay behavior generation.
