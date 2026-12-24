@@ -11,7 +11,7 @@
 AI 도구는 모델을 빠르게 만들지만, 그 파일을 게임에 바로 쓰기는 어렵습니다. 삼각형이 너무 많거나, 실제 크기가 정해져 있지 않거나, 원점이 모델 한가운데에 있거나, 아무 역할도 하지 않는 텍스처가 들어 있습니다. 파일 형식은 올바르기 때문에 형식 검사기는 이런 문제를 알려 주지 않습니다.
 
 - `check`는 GLB를 측정하고 프로젝트 규칙과 비교합니다.
-- `fix`는 수정한 새 파일, 보고서, 전후 비교 이미지를 만듭니다. 원본은 바꾸지 않습니다.
+- `fix`는 수정한 새 파일, 보고서, 전후 비교 이미지를 만듭니다. 충돌체도 추가할 수 있습니다. 원본은 바꾸지 않습니다.
 - `export`는 Three.js 모델 팩토리로 GLB를 만들고, Unity Prefab에 쓸 socket과 collider를 보존합니다.
 
 어떤 도구로 만든 GLB든 사용할 수 있습니다. 모든 작업은 로컬에서 실행되며 계정, API key, 업로드가 필요하지 않습니다.
@@ -20,7 +20,7 @@ AI 도구는 모델을 빠르게 만들지만, 그 파일을 게임에 바로 �
 
 ## 빠른 시작
 
-아직 npm에 배포하지 않았으므로 소스에서 빌드합니다.
+소스에서 빌드해 사용합니다.
 
 ```bash
 git clone https://github.com/reuhomi/threeport.git
@@ -170,8 +170,9 @@ threeport fix .\prop.glb --rules .\examples\prop-rules.json --out-dir .\fixed
 
 ```text
 prop.glb           수정한 모델
-prop.fix.json      적용한 수정, 수정 전후 측정값, 남은 문제
+prop.report.json   적용한 수정, 수정 전후 측정값, 남은 문제
 prop.compare.png   네 방향에서 본 수정 전후 비교
+prop.asset.json    Unity 패키지가 읽는 충돌체 정보. 충돌체를 추가한 경우에만 생성
 ```
 
 | 수정 | 조건 |
@@ -181,13 +182,32 @@ prop.compare.png   네 방향에서 본 수정 전후 비교
 | 삼각형 축소 | `maxTriangles` 또는 기본값 50,000개를 넘는 경우 |
 | 텍스처 축소 | `maxTextureSize` 또는 기본값 2048px을 넘는 경우 |
 | 발광 텍스처 제거 | 눈에 보이지 않을 만큼 어두운 경우 |
+| 충돌체 추가 | `--collider`를 사용하거나 `requireCollider`를 선언한 경우에만 |
 
 - 원본의 5%를 넘게 모양이 바뀌어야 한다면 삼각형 축소를 중간에 멈추고, 남은 문제로 보고합니다.
 - `fix`가 고치지 못한 문제는 결과에 남습니다. 선언한 규칙을 여전히 어기면 파일을 만들고도 종료 코드 5를 반환합니다.
 - 고칠 문제가 없으면 파일을 만들지 않습니다.
 - skin이나 animation이 있는 GLB, 보존할 수 없는 glTF 확장이 있는 GLB, `.asset.json`이 함께 있는 GLB는 차단합니다.
-- 재질 병합과 collider 생성은 하지 않습니다.
+- 재질 병합은 하지 않습니다.
 - 비교 이미지는 Three.js로 렌더링합니다. Unity 화면과 같다는 증거는 아닙니다.
+
+### 충돌체 추가
+
+`--collider`는 모델 전체를 감싸는 충돌체를 하나 추가합니다. 비교 이미지의 세 번째 줄에서 충돌체를 확인할 수 있습니다.
+
+```powershell
+threeport fix .\prop.glb --collider auto --out-dir .\fixed
+```
+
+| 값 | 결과 |
+|---|---|
+| `auto` | 상자, 구, 캡슐 중 부피가 가장 작은 모양. 단, 모델 바닥보다 아래로 내려가는 모양은 제외 |
+| `box`, `sphere`, `capsule` | 직접 지정한 모양 |
+
+- `COLLIDER_LOOSE`: 모델이 충돌체의 35%도 채우지 못합니다. 다른 물체가 빈 공간에 부딪힐 수 있습니다. 흉상이나 의자에서 자주 나타납니다.
+- `COLLIDER_BELOW_MODEL`: 충돌체가 모델 바닥보다 아래로 내려가서 모델이 바닥에 제대로 서지 못합니다.
+- 여러 개의 충돌체, mesh collider, Rigidbody는 만들지 않습니다.
+- GLB 파일 자체에는 충돌체가 들어 있지 않습니다. Unity에서 쓰려면 GLB, `.asset.json`, `.report.json`을 함께 복사하고 [Prefab을 만드세요](#unity).
 
 ## Three.js 코드에서 내보내기
 
@@ -283,13 +303,14 @@ threeport export .\generated\MagicWandModel.ts `
 ```text
 threeport export <module.ts> [options]
 threeport check <model.glb> [--rules <rules.json>] [--json]
-threeport fix <model.glb> [--rules <rules.json>] [--out-dir <path>] [--name <name>] [--overwrite] [--json]
+threeport fix <model.glb> [--rules <rules.json>] [--collider <type>] [--out-dir <path>] [--name <name>] [--overwrite] [--json]
 threeport doctor [options]
 
 --factory <name>                   factory export 이름, 기본 createModel
 --target <unity|blender|portable>  호환성 프로필, 기본 unity
 --out-dir <path>                   출력 폴더, 기본 threeport-out
 --name <name>                      출력 파일 기본 이름, 기본 입력 파일명
+--collider <auto|box|sphere|capsule>  fix 전용: 충돌체 하나 추가
 --meters-per-unit <number>         물리 크기 보정값, 기본 1
 --browser-executable <path>        Chrome/Edge/Chromium 실행 파일
 --blender-executable <path>        Blender 실제 background import도 수행
@@ -536,6 +557,7 @@ npm test
 9. `doctor` 브라우저 실행
 10. `check`의 측정값, 규칙 판정, 종료 코드
 11. `fix`의 수정 결과, 원본 보존, 남은 문제 보고
+12. 충돌체가 모델 전체를 감싸는지, 출력 파일이 Unity 패키지 규칙과 맞는지 확인
 
 빌드 성공, GLB 표준 성공, Blender 실제 임포트, Unity 실제 임포트는 서로 다른 증거입니다. 현재 환경의 실제 결과는 [docs/VALIDATION.md](docs/VALIDATION.md)에 따로 기록되어 있습니다.
 
@@ -555,10 +577,9 @@ CLI가 제품 본체입니다. 에이전트 skill은 이 CLI를 실행하고 같
 아래 기능은 실제 반복 수요가 생길 때만 추가합니다.
 
 1. 실제 AI 생성 모델 10개로 시험(3개 완료)
-2. sidecar가 없는 GLB에 primitive collider 추가
-3. 에셋별 Unity CLI 실제 임포트 검증
-4. 여러 에셋의 batch/CI report diff
-5. 재질 baking, skinning, animation
+2. 에셋별 Unity CLI 실제 임포트 검증
+3. 여러 에셋의 batch/CI report diff
+4. 재질 baking, skinning, animation
 
 제품 가설·수요 검증 기준·기술 트레이드오프는 [한국어 제품·기술 계획서](docs/PLAN.ko.md)를 참고하세요.
 

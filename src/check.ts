@@ -131,7 +131,7 @@ export function judge(measured: Measurements, rules: CheckRules = {}, colliderCo
   }
 
   if (rules.requireCollider && !colliderCount) {
-    issues.push(issue("error", "COLLIDER_MISSING", "The rules require a collider, but no collider is declared.", "Declare a collider in the asset sidecar next to the GLB."));
+    issues.push(issue("error", "COLLIDER_MISSING", "The rules require a collider, but no collider is declared.", "Run threeport fix with these rules to add a collider, or declare one in the asset sidecar next to the GLB."));
   }
   return issues;
 }

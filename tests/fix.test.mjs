@@ -131,7 +131,7 @@ test("fix command: writes a corrected copy, keeps the input, and reports what it
     assert.deepEqual(codes(report.applied), ["BLACK_EMISSIVE_REMOVED", "TEXTURE_RESIZED", "TRIANGLES_REDUCED", "PIVOT_MOVED"]);
     assert.deepEqual(codes(report.issues), ["SIZE_LOOKS_NORMALIZED"]);
     assert.equal(report.validation.gltf.errors, 0);
-    assert.deepEqual((await readdir(output)).sort(), ["raw.compare.png", "raw.fix.json", "raw.glb"]);
+    assert.deepEqual((await readdir(output)).sort(), ["raw.compare.png", "raw.glb", "raw.report.json"]);
     assert.deepEqual(await readFile(input), original);
     assert.equal((await readFile(join(output, "raw.compare.png"))).readUInt32BE(16), 1920);
 
@@ -147,11 +147,11 @@ test("fix command: writes a corrected copy, keeps the input, and reports what it
     assert.deepEqual(await readFile(input), original);
 
     // The first rules file did not declare a size, so the fixed file still needs one.
-    await writeFile(rules, JSON.stringify({ size: { axis: "y", meters: 0.6 }, requireCollider: true }));
+    await writeFile(rules, JSON.stringify({ size: { axis: "y", meters: 0.6 }, maxTriangles: 4 }));
     const sized = run(["fix", join(output, "raw.glb"), "--rules", rules, "--out-dir", join(workspace, "sized"), "--json"]);
     assert.equal(sized.status, 5);
-    assert.deepEqual(codes(JSON.parse(sized.stdout).applied), ["SIZE_SCALED"]);
-    assert.deepEqual(codes(JSON.parse(sized.stdout).issues), ["COLLIDER_MISSING"]);
+    assert.deepEqual(codes(JSON.parse(sized.stdout).applied), ["TRIANGLES_REDUCED", "SIZE_SCALED"]);
+    assert.deepEqual(codes(JSON.parse(sized.stdout).issues), ["TRIANGLES_OVER_LIMIT"]);
 
     const clean = run(["fix", join(workspace, "sized", "raw.glb"), "--out-dir", join(workspace, "clean"), "--json"]);
     assert.equal(clean.status, 0);

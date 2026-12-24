@@ -227,6 +227,20 @@ Unity: on 2026-12-24, the user imported the corrected sample 3 and reported a no
 
 Blender: the corrected files were not imported.
 
+### `threeport fix --collider auto` on the same samples
+
+The collider row of each comparison image was inspected. Each collider contains the model.
+
+| Sample | Collider | Size (m) | Part that the model fills |
+|---|---|---|---|
+| 1 | box | 1.9 × 0.761 × 0.92 | not estimated, because the mesh has openings |
+| 2 | box | 1.4 × 1.9 × 0.941 | 27%, `COLLIDER_LOOSE` warning |
+| 3 | box | 0.214 × 0.2 × 0.221 | 37% |
+
+The first version selected a sphere for sample 3, because its volume is smaller. The sphere extended 0.015 m below the model, so `auto` now rejects a shape that does this.
+
+An automated test uses the path rules and the checked values of `ThreeportPrefabBuilder.cs`. The Prefab was not built in Unity from these files.
+
 ## Not verified
 
 - visual pixel comparison between Three.js, Blender, and Unity;
@@ -235,5 +249,6 @@ Blender: the corrected files were not imported.
 - files above 25 MB;
 - arbitrary third-party generated factories;
 - skinning, animation, ShaderMaterial, displacement baking, or LOD;
-- automatic collider inference, mass inference, axis correction, or render-pipeline material equivalence;
+- a Unity Prefab from a collider that `fix` made;
+- mass inference, axis correction, or render-pipeline material equivalence;
 - character, animation, mesh-collider, or gameplay behavior generation.

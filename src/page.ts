@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { FittedCollider } from "./collider.js";
 import type { TextureJob, TextureResult } from "./fix.js";
 
 /** Runs in Chromium, because Node.js has no image decoder. */
@@ -26,7 +27,7 @@ export async function processTexture(url: string, job: TextureJob): Promise<Text
 }
 
 /** Draws each model from four sides, one model per row, and returns a PNG. */
-export async function renderComparison(rows: Array<{ url: string; label: string }>): Promise<string> {
+export async function renderComparison(rows: Array<{ url: string; label: string; collider?: FittedCollider }>): Promise<string> {
   const tile = 480;
   const sheet = canvas(tile * 4, tile * rows.length);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -34,13 +35,14 @@ export async function renderComparison(rows: Array<{ url: string; label: string 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
 
-  for (const [row, { url, label }] of rows.entries()) {
+  for (const [row, { url, label, collider }] of rows.entries()) {
     const { scene: model } = await new GLTFLoader().loadAsync(url);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x555a60);
     scene.environment = environment;
     scene.add(model);
-    const bounds = new THREE.Box3().setFromObject(model);
+    if (collider) scene.add(drawCollider(collider));
+    const bounds = new THREE.Box3().setFromObject(scene);
     const center = bounds.getCenter(new THREE.Vector3());
     const distance = bounds.getSize(new THREE.Vector3()).length() * 1.4;
     const camera = new THREE.PerspectiveCamera(40, 1, distance / 100, distance * 10);
@@ -57,6 +59,19 @@ export async function renderComparison(rows: Array<{ url: string; label: string 
   }
   const encoded = sheet.canvas.toDataURL("image/png");
   return encoded.slice(encoded.indexOf(",") + 1);
+}
+
+function drawCollider({ shape, center }: FittedCollider): THREE.Object3D {
+  const geometry = shape.type === "box"
+    ? new THREE.EdgesGeometry(new THREE.BoxGeometry(...shape.size))
+    : new THREE.WireframeGeometry(shape.type === "sphere"
+      ? new THREE.SphereGeometry(shape.radius, 20, 12)
+      : new THREE.CapsuleGeometry(shape.radius, Math.max(0, shape.height - 2 * shape.radius), 6, 20));
+  if (shape.type === "capsule" && shape.direction === 0) geometry.rotateZ(Math.PI / 2);
+  if (shape.type === "capsule" && shape.direction === 2) geometry.rotateX(Math.PI / 2);
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x39ff6a, toneMapped: false }));
+  lines.position.set(...center);
+  return lines;
 }
 
 function canvas(width: number, height: number): CanvasRenderingContext2D {
