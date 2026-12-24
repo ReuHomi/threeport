@@ -1,7 +1,7 @@
 {
   "name": "threeport",
   "version": "0.1.0",
-  "description": "Loss-aware Three.js to Unity handoff with sockets, colliders, validation, and an optional Prefab consumer",
+  "description": "Check and fix AI-generated GLB models before you put them into Unity",
   "type": "module",
   "bin": {
     "threeport": "dist/cli.js"
@@ -27,16 +27,18 @@
     "node": ">=22"
   },
   "keywords": [
+    "glb",
+    "gltf",
+    "unity",
+    "ai-generated-3d",
+    "asset-validation",
+    "mesh-simplification",
     "threejs",
     "threejs-to-unity",
-    "gltf",
-    "glb",
-    "unity",
     "unity-prefab",
     "blender",
     "game-development",
     "img2threejs",
-    "ai-generated-3d",
     "collider",
     "socket"
   ],

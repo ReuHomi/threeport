@@ -2,53 +2,47 @@
 
 [English](README.md) | 한국어
 
-**신뢰할 수 있는 Three.js 모델 팩토리를 Unity용 인수인계 세트로 바꿔 줍니다: GLB, 게임 메타데이터, 검증 보고서, 원클릭 Prefab.**
+**AI가 만든 GLB 모델을 Unity에 넣기 전에 검사하고 고쳐 주는 도구입니다.**
 
-```text
-Three.js 팩토리 → 호환성 사전 검사 → GLB + 메타데이터 → glTF 검증 → Unity Prefab / 선택적 Blender 실제 임포트
+![Tripo로 만든 뇌 모델의 threeport fix 적용 전후](docs/images/fix-before-after.jpg)
+
+*Tripo로 만든 모델 하나를 기본 규칙으로 수정한 결과입니다. 삼각형은 1,984,084개에서 50,000개로, 파일은 59.4MB에서 3.0MB로 줄었습니다.*
+
+AI 도구는 모델을 빠르게 만들지만, 그 파일을 게임에 바로 쓰기는 어렵습니다. 삼각형이 너무 많거나, 실제 크기가 정해져 있지 않거나, 원점이 모델 한가운데에 있거나, 아무 역할도 하지 않는 텍스처가 들어 있습니다. 파일 형식은 올바르기 때문에 형식 검사기는 이런 문제를 알려 주지 않습니다.
+
+- `check`는 GLB를 측정하고 프로젝트 규칙과 비교합니다.
+- `fix`는 수정한 새 파일, 보고서, 전후 비교 이미지를 만듭니다. 원본은 바꾸지 않습니다.
+- `export`는 Three.js 모델 팩토리로 GLB를 만들고, Unity Prefab에 쓸 socket과 collider를 보존합니다.
+
+어떤 도구로 만든 GLB든 사용할 수 있습니다. 모든 작업은 로컬에서 실행되며 계정, API key, 업로드가 필요하지 않습니다.
+
+> 현재는 초기 단계입니다. AI가 만든 모델 3개로 시험했고, `check`가 3개 모두에서 쓸모 있는 문제를 찾았습니다. 수정한 모델 1개는 Unity 임포트까지 확인했습니다. 정적 소품만 지원합니다. 자세한 내용은 [검증 기록](docs/VALIDATION.md)에 있습니다.
+
+## 빠른 시작
+
+아직 npm에 배포하지 않았으므로 소스에서 빌드합니다.
+
+```bash
+git clone https://github.com/reuhomi/threeport.git
 ```
 
-**AI가 만든 Three.js 에셋을 Unity로 넘기세요.** threeport는 **img2threejs**(검색 표기: **img2three.js**), Codex, Claude Code 같은 절차형 모델링·코딩 에이전트 워크플로우 바로 뒤에 붙는 도구입니다. 신뢰할 수 있는 `THREE.Object3D` 팩토리를 Unity·Blender용 검증된 GLB 인수인계 세트로 만들고, 명시된 socket과 primitive collider를 Unity Prefab으로 복원합니다. 특정 생성기에 종속되지 않는 독립 도구이므로 직접 작성한 Three.js 팩토리에도 그대로 쓸 수 있습니다.
-
-threeport는 단순한 “Three.js를 GLB로 저장” 버튼이 아닙니다. Three.js에는 이미 공식 [`GLTFExporter`](https://threejs.org/docs/pages/GLTFExporter.html)가 있습니다. threeport는 그 표준 경로 앞뒤에 게임 파이프라인에 필요한 절차를 붙입니다.
-
-- 지원하지 않는 기능을 잘못 변환하기 전에 차단합니다.
-- socket, collider, destruction group, 안정적인 node 참조를 GLB 바깥에 보존합니다.
-- 생성된 GLB를 Khronos validator로 검사합니다.
-- 원하면 Blender를 실제 background 모드로 실행해 임포트까지 확인합니다.
-- 사람·CI·코딩 에이전트가 같은 JSON 결과를 읽을 수 있습니다.
-- 검증된 GLB와 sidecar를 Unity 메뉴 한 번 실행으로 편집 가능한 Prefab으로 만듭니다.
-
-첫 지원 대상은 코드로 직접 만들거나 img2threejs가 생성한, 호환되는 **정적 hard-surface 소품**입니다.
-
-> v0.1은 의도적으로 범위를 좁혔습니다. 정적 Mesh와 Unity Editor Prefab consumer는 지원하지만 캐릭터, animation, shader baking, 출처 불명 코드 실행은 지원하지 않습니다.
-
-## 왜 필요한가
-
-브라우저에서 잘 보인다고 게임 에셋이 된 것은 아닙니다.
-
-- `THREE.Group`과 TypeScript 팩토리는 Unity나 Blender가 직접 읽을 수 없습니다.
-- `ShaderMaterial`은 일반적인 glTF PBR 재질로 정확히 바꿀 방법이 없습니다.
-- displacementMap은 자동으로 실제 geometry에 구워지지 않습니다.
-- 일부 PBR 확장은 Unity 렌더 파이프라인과 importer에 따라 다르게 보입니다.
-- `root.userData.sculptRuntime`은 `Object3D` 순환 참조 때문에 일반 JSON export에서 사라질 수 있습니다.
-- 유효한 GLB라도 socket과 collider의 게임 의미는 알 수 없습니다.
-
-threeport는 이것을 단순한 파일 확장자 문제가 아니라, **손실을 설명하고 게임 의미를 넘겨주는 인수인계 문제**로 다룹니다.
-
-## 결과물
-
-`crate.ts`를 성공적으로 내보내면 세 파일이 생깁니다.
-
-```text
-crate.glb          Unity/Blender가 읽는 시각 에셋
-crate.asset.json   socket/collider 등 GLB가 안정적으로 담지 못하는 게임 의미
-crate.report.json  호환성 경고와 검증 증거
+```bash
+cd threeport && npm install && npm run build && npm link
 ```
 
-선택적인 Unity 패키지는 이 세 파일을 함께 읽어, 검증된 socket marker와 명시적 primitive collider가 포함된 고유하고 편집 가능한 `<name>.prefab`을 추가로 만듭니다.
+모델을 검사한 다음 수정합니다.
 
-기본적으로 기존 파일을 덮어쓰지 않습니다. 정상적인 수정 → 재출력 작업이라면 `--overwrite`를 명시하세요. 새 결과를 모두 검증한 뒤 기존 세 파일을 임시 백업하고 세트 단위로 교체하며, 교체 도중 실패하면 기존 세트를 그대로 복구합니다.
+```bash
+threeport check model.glb
+```
+
+```bash
+threeport fix model.glb --out-dir fixed
+```
+
+`fixed/model.compare.png`에서 겉모습을 확인하세요. 그다음 glTFast 패키지가 설치된 Unity 프로젝트의 `Assets/` 폴더에 `fixed/model.glb`를 넣습니다.
+
+threeport는 모델의 실제 크기를 추측하지 않습니다. 크기와 상한을 직접 정하려면 [규칙 파일](#glb-검수)을 사용하세요.
 
 ## 요구 사항
 
@@ -100,7 +94,7 @@ npx playwright-core install chromium
 
 또는 설치된 Edge/Chrome 경로를 export에 직접 넘길 수 있습니다.
 
-## 가장 빠른 실행
+## export 예제 실행
 
 번들 예제:
 
@@ -194,6 +188,37 @@ prop.compare.png   네 방향에서 본 수정 전후 비교
 - skin이나 animation이 있는 GLB, 보존할 수 없는 glTF 확장이 있는 GLB, `.asset.json`이 함께 있는 GLB는 차단합니다.
 - 재질 병합과 collider 생성은 하지 않습니다.
 - 비교 이미지는 Three.js로 렌더링합니다. Unity 화면과 같다는 증거는 아닙니다.
+
+## Three.js 코드에서 내보내기
+
+`export`는 여러 입력 방식 중 하나입니다. [img2threejs](https://github.com/img2threejs/img2threejs)나 코딩 에이전트가 만든 Three.js 코드가 있을 때 사용하세요. Three.js에는 이미 공식 [`GLTFExporter`](https://threejs.org/docs/pages/GLTFExporter.html)가 있으며, `export`는 여기에 호환성 검사, 게임 메타데이터, 결과 검증을 더합니다.
+
+### 단순 내보내기에서 잃을 수 있는 것
+
+브라우저에서 잘 보인다고 게임 에셋이 된 것은 아닙니다.
+
+- `THREE.Group`과 TypeScript 팩토리는 Unity나 Blender가 직접 읽을 수 없습니다.
+- `ShaderMaterial`은 일반적인 glTF PBR 재질로 정확히 바꿀 방법이 없습니다.
+- displacementMap은 자동으로 실제 geometry에 구워지지 않습니다.
+- 일부 PBR 확장은 Unity 렌더 파이프라인과 importer에 따라 다르게 보입니다.
+- `root.userData.sculptRuntime`은 `Object3D` 순환 참조 때문에 일반 JSON export에서 사라질 수 있습니다.
+- 유효한 GLB라도 socket과 collider의 게임 의미는 알 수 없습니다.
+
+threeport는 이것을 단순한 파일 확장자 문제가 아니라, **손실을 설명하고 게임 의미를 넘겨주는 인수인계 문제**로 다룹니다.
+
+### export 결과물
+
+`crate.ts`를 성공적으로 내보내면 세 파일이 생깁니다.
+
+```text
+crate.glb          Unity/Blender가 읽는 시각 에셋
+crate.asset.json   socket/collider 등 GLB가 안정적으로 담지 못하는 게임 의미
+crate.report.json  호환성 경고와 검증 증거
+```
+
+선택적인 Unity 패키지는 이 세 파일을 함께 읽어, 검증된 socket marker와 명시적 primitive collider가 포함된 고유하고 편집 가능한 `<name>.prefab`을 추가로 만듭니다.
+
+기본적으로 기존 파일을 덮어쓰지 않습니다. 정상적인 수정 → 재출력 작업이라면 `--overwrite`를 명시하세요. 새 결과를 모두 검증한 뒤 기존 세 파일을 임시 백업하고 세트 단위로 교체하며, 교체 도중 실패하면 기존 세트를 그대로 복구합니다.
 
 ## 입력 계약
 
@@ -529,11 +554,11 @@ CLI가 제품 본체입니다. 에이전트 skill은 이 CLI를 실행하고 같
 
 아래 기능은 실제 반복 수요가 생길 때만 추가합니다.
 
-1. 에셋별 Unity CLI 실제 임포트 검증
-2. 여러 에셋의 batch/CI report diff
-3. 재질 baking, skinning, animation
-
-GLB 미리보기, 한 장 snapshot, batch export는 매력적이지만 현재 핵심인 “정확히 넘기고 실패를 설명하기”보다 범위가 큽니다. 실제 사용자가 Unity/Blender를 열기 전 시각 확인을 반복해서 요구할 때 추가합니다.
+1. 실제 AI 생성 모델 10개로 시험(3개 완료)
+2. sidecar가 없는 GLB에 primitive collider 추가
+3. 에셋별 Unity CLI 실제 임포트 검증
+4. 여러 에셋의 batch/CI report diff
+5. 재질 baking, skinning, animation
 
 제품 가설·수요 검증 기준·기술 트레이드오프는 [한국어 제품·기술 계획서](docs/PLAN.ko.md)를 참고하세요.
 

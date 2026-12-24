@@ -832,7 +832,7 @@ function isBuildFailure(error: unknown): error is { errors: Message[] } {
 }
 
 function help(): string {
-  return `threeport ${VERSION} — loss-aware Three.js game-asset handoff
+  return `threeport ${VERSION} — check and fix GLB models before you put them into Unity
 
 Usage:
   threeport export <module.ts> [options]
