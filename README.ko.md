@@ -125,6 +125,47 @@ node dist/cli.js export ./examples/img2threejs-prop.ts --factory createDemoCrate
 
 빌드 후 `npm link`를 실행하면 `node dist/cli.js` 대신 `threeport` 명령을 쓸 수 있습니다.
 
+## GLB 검수
+
+`check`는 이미 만들어진 GLB를 검사합니다. Meshy, Tripo, Blender, Three.js 등 어느 도구로 만든 파일이든 입력할 수 있습니다. 파일을 수정하거나 새로 쓰지 않으며, 브라우저도 필요하지 않습니다.
+
+```powershell
+threeport check .\prop.glb
+threeport check .\prop.glb --rules .\examples\prop-rules.json --json
+```
+
+규칙 파일에는 프로젝트가 정한 값만 적습니다. 모든 항목은 선택 사항입니다.
+
+```json
+{
+  "size": { "axis": "y", "meters": 0.6, "tolerance": 0.05 },
+  "pivot": "bottom",
+  "maxTriangles": 20000,
+  "maxMaterials": 2,
+  "maxTextureSize": 1024,
+  "requireCollider": true
+}
+```
+
+| 항목 | 의미 | 선언하지 않으면 |
+|---|---|---|
+| `size` | 한 축의 실제 크기(m)와 허용 오차. 허용 오차 기본값은 5% | 정규화된 크기로 보이거나 0.01m~50m를 벗어나면 경고 |
+| `pivot` | `bottom`(바닥 중앙), `center`(정중앙), `any`(검사 안 함) | 원점이 정중앙에 있거나 모델 밖에 있으면 경고 |
+| `maxTriangles` | 삼각형 수 상한 | 50,000개를 넘으면 경고 |
+| `maxMaterials` | 재질 수 상한 | 8개를 넘으면 경고 |
+| `maxTextureSize` | 텍스처의 긴 변 상한(px) | 2048px을 넘으면 경고 |
+| `requireCollider` | collider 필수 여부 | 개수만 표시 |
+
+- **선언한 규칙을 어기면 오류입니다.** 종료 코드는 5입니다.
+- **기본값을 넘으면 경고입니다.** 기본값은 threeport가 정한 값이며 프로젝트의 예산이 아닙니다.
+- threeport는 실제 크기를 추측하지 않습니다. `size`를 선언하면 필요한 배율을 계산해 줍니다.
+- 규칙 이름에 오타가 있으면 무시하지 않고 종료 코드 2로 중단합니다.
+- GLB 옆에 `<name>.asset.json`이 있으면 collider 값도 Unity 패키지와 같은 기준으로 검사합니다.
+- Draco 또는 meshopt로 압축된 GLB는 지원하지 않습니다. 압축하기 전 파일을 검사하세요.
+- 모델이 의도한 모양인지, 텍스처 내용이 올바른지는 검사하지 않습니다. 눈으로 확인하세요.
+
+`export`도 완성된 GLB에 같은 기본 검사를 적용합니다.
+
 ## 입력 계약
 
 입력은 인자 없이 `THREE.Object3D`를 반환하는 로컬 TypeScript/JavaScript 모듈입니다.
@@ -187,6 +228,7 @@ threeport export .\generated\MagicWandModel.ts `
 
 ```text
 threeport export <module.ts> [options]
+threeport check <model.glb> [--rules <rules.json>] [--json]
 threeport doctor [options]
 
 --factory <name>                   factory export 이름, 기본 createModel
@@ -273,7 +315,7 @@ threeport export .\crate.ts --factory createCrate --json
 | 2 | 명령/인자 오류 |
 | 3 | 입력 파일, 번들, factory 실행 오류 |
 | 4 | 브라우저 실행 오류 |
-| 5 | 호환성 audit 차단 |
+| 5 | 호환성 audit 차단 또는 `check` 규칙 위반 |
 | 6 | Khronos validator 오류 |
 | 7 | Blender 오류 |
 | 8 | 기존 출력 존재 |
@@ -401,6 +443,8 @@ socket transform은 meter가 적용된 export world space입니다. collider pay
 | displacementMap | 경고 | geometry bake 필요 |
 | bumpMap | 경고 | normalMap 권장 또는 대상 확인 |
 | Unity anisotropy/clearcoat/iridescence/sheen/transmission | 경고 | 렌더 파이프라인별 확인 필요 |
+| Unity collider 값 누락·오류 | 차단 | Prefab을 만들 수 없음 |
+| Unity가 지원하지 않는 collider 종류 | 경고 | Unity 패키지가 건너뜀 |
 | 순환·비JSON userData | 알려진 runtime 추출 후 정리·경고 | plain JSON 또는 sculptRuntime 사용 |
 
 구조적으로 지원하지 않는 기능은 fail-closed, 대상에 따라 달라지는 표현은 warn-open입니다. 지원하지 않는 기능을 몰래 없애고 성공이라고 말하지 않습니다.
@@ -435,6 +479,7 @@ npm test
 7. factory 후보 안내
 8. 구조화된 사용법 오류와 warning
 9. `doctor` 브라우저 실행
+10. `check`의 측정값, 규칙 판정, 종료 코드
 
 빌드 성공, GLB 표준 성공, Blender 실제 임포트, Unity 실제 임포트는 서로 다른 증거입니다. 현재 환경의 실제 결과는 [docs/VALIDATION.md](docs/VALIDATION.md)에 따로 기록되어 있습니다.
 

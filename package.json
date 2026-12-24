@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test tests/integration.test.mjs",
+    "test": "npm run build && node --test \"tests/*.test.mjs\"",
     "check": "npm test",
     "prepack": "npm run build",
     "example": "node dist/cli.js export examples/img2threejs-prop.ts --factory createDemoCrate --target unity --out-dir threeport-out"
@@ -50,6 +50,8 @@
   "homepage": "https://github.com/reuhomi/threeport#readme",
   "license": "Apache-2.0",
   "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
     "esbuild": "^0.28.2",
     "gltf-validator": "^2.0.0-dev.3.10",
     "playwright-core": "^1.62.1",

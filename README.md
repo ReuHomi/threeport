@@ -104,6 +104,47 @@ node dist/cli.js export .\examples\img2threejs-prop.ts `
 
 To use a global `threeport` command during development, run `npm link` after building; it replaces `node dist/cli.js`.
 
+## Check an existing GLB
+
+`check` judges a GLB from any tool, for example Meshy, Tripo, Blender, or Three.js. It does not change the file. It does not write files. It does not need a browser.
+
+```powershell
+threeport check .\prop.glb
+threeport check .\prop.glb --rules .\examples\prop-rules.json --json
+```
+
+Write only the values that your project decided in the rules file. All rules are optional.
+
+```json
+{
+  "size": { "axis": "y", "meters": 0.6, "tolerance": 0.05 },
+  "pivot": "bottom",
+  "maxTriangles": 20000,
+  "maxMaterials": 2,
+  "maxTextureSize": 1024,
+  "requireCollider": true
+}
+```
+
+| Rule | Meaning | If you do not declare it |
+|---|---|---|
+| `size` | real size in meters on one axis; the default tolerance is 5% | warning if the size looks normalized or is outside 0.01–50 m |
+| `pivot` | `bottom` (bottom center), `center`, or `any` (no check) | warning if the origin is at the exact center or outside the model |
+| `maxTriangles` | triangle limit | warning above 50,000 |
+| `maxMaterials` | material limit | warning above 8 |
+| `maxTextureSize` | limit for the longest texture side in pixels | warning above 2048 |
+| `requireCollider` | the asset must have a collider | the count is shown only |
+
+- A broken declared rule is an error. The exit code is 5.
+- A value above a built-in default is a warning. The defaults come from threeport. They are not your project budget.
+- threeport does not guess the real size. If you declare `size`, threeport calculates the necessary scale factor.
+- An unknown rule name stops the command with exit code 2.
+- If `<name>.asset.json` is next to the GLB, `check` applies the collider contract of the Unity package.
+- `check` does not support Draco or meshopt compression. Check the uncompressed file.
+- `check` does not judge the shape of the model or the content of the textures. Look at the model.
+
+`export` applies the same default checks to the GLB that it writes.
+
 ## Input contract
 
 The input is a local TypeScript or JavaScript module exporting a zero-argument factory:
@@ -164,6 +205,7 @@ threeport does not require `sculptRuntime`; ordinary Three.js factories still ex
 
 ```text
 threeport export <module.ts> [options]
+threeport check <model.glb> [--rules <rules.json>] [--json]
 threeport doctor [options]
 
 --factory <name>                   exported factory name; default createModel
@@ -310,6 +352,8 @@ For headless validation, use Unity's Editor CLI with `-threeportGlb Assets/Hando
 | displacementMap | warn | geometry baking is not implemented |
 | bumpMap | warn | importer extension support varies |
 | Unity anisotropy / clearcoat / iridescence / sheen / transmission | warn | render-pipeline and material-path dependent |
+| missing or invalid Unity collider values | block | the Prefab cannot be built |
+| collider type that the Unity package does not support | warn | the Unity package skips it |
 | circular or non-JSON userData | extract known runtime, then prune and warn | prevents invalid extras |
 
 The policy is deliberately fail-closed for unsupported structure and warn-open for target-dependent appearance. threeport never reports success while silently dropping a feature it could not preserve.
@@ -342,7 +386,8 @@ The integration tests:
 5. require zero Khronos validator errors;
 6. confirm safe overwrite and default overwrite refusal;
 7. confirm structured usage/blocker errors and factory candidate hints;
-8. confirm warning fixes and the doctor command.
+8. confirm warning fixes and the doctor command;
+9. confirm `check` measurements, rule results, and exit codes.
 
 CI installs Playwright Chromium and runs the same test on Node 22.
 

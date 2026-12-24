@@ -7,9 +7,10 @@ import { access, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "n
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, formatMessages, type Message, type Plugin } from "esbuild";
-import { validateBytes } from "gltf-validator";
+import { validateBytes, type ValidationReport } from "gltf-validator";
 import { chromium, type Browser } from "playwright-core";
 import type { BrowserExportResult, Issue, Target } from "./browser.js";
+import { auditColliders, judge, measureGlb, parseRules, type CheckRules, type Measurements } from "./check.js";
 
 const require = createRequire(import.meta.url);
 const VERSION = (require("../package.json") as { version: string }).version;
@@ -30,6 +31,12 @@ type Options = {
 type DoctorOptions = {
   browserExecutable?: string;
   blenderExecutable?: string;
+  json: boolean;
+};
+
+type CheckOptions = {
+  input: string;
+  rules?: string;
   json: boolean;
 };
 
@@ -58,7 +65,119 @@ async function main(): Promise<void> {
     await doctor(parseDoctorArgs(args.slice(1)));
     return;
   }
+  if (args[0] === "check") {
+    await checkGlb(parseCheckArgs(args.slice(1)));
+    return;
+  }
   await exportAsset(parseArgs(args));
+}
+
+/** Judges an existing GLB. It writes no files, so it can run on assets from any tool. */
+async function checkGlb(options: CheckOptions): Promise<void> {
+  const input = resolve(options.input);
+  const inputStat = await stat(input).catch(() => undefined);
+  if (!inputStat?.isFile()) throw new CliError(`Input GLB not found: ${input}`, "INPUT_NOT_FOUND", 3);
+  const rules = options.rules ? await readRules(resolve(options.rules)) : {};
+
+  const glb = await readFile(input);
+  if (glb.subarray(0, 4).toString("latin1") !== "glTF") {
+    throw new CliError(`The input is not a binary glTF (.glb) file: ${input}`, "INPUT_NOT_GLB", 3);
+  }
+  const validation = await validateGlb(glb, basename(input));
+  let measured: Measurements;
+  try {
+    measured = await measureGlb(glb);
+  } catch (error) {
+    throw new CliError(
+      `The GLB could not be measured. Draco and meshopt compression are not supported; check the uncompressed file.\n${errorMessage(error)}`,
+      "GLB_NOT_MEASURABLE",
+      3,
+    );
+  }
+
+  const colliders = await readSidecarColliders(join(dirname(input), `${basename(input, extname(input))}.asset.json`));
+  const colliderCount = Object.keys(colliders).length;
+  const issues = [...judge(measured, rules, colliderCount), ...auditColliders(colliders)];
+  const failed = issues.some((item) => item.severity === "error");
+  const warned = issues.length > 0 || validation.issues.numWarnings > 0;
+  const status = failed ? "error" : warned ? "warning" : "pass";
+
+  if (options.json) {
+    console.log(JSON.stringify({
+      schemaVersion: "0.1",
+      status,
+      source: { input, rules: options.rules ? resolve(options.rules) : null },
+      artifact: { file: basename(input), bytes: glb.byteLength, sha256: createHash("sha256").update(glb).digest("hex") },
+      measured: { ...measured, colliders: colliderCount },
+      issues,
+      validation: { gltf: gltfSummary(validation) },
+    }));
+  } else {
+    const largest = Math.max(0, ...measured.textures.map((texture) => Math.max(texture.width ?? 0, texture.height ?? 0)));
+    console.log(`threeport check: ${status} — ${basename(input)}`);
+    console.log(`Size:      ${measured.bounds ? `${measured.bounds.size.map(formatNumber).join(" × ")} m` : "not measured"}`);
+    console.log(`Triangles: ${measured.triangles.toLocaleString("en-US")} (meshes: ${measured.meshes}, materials: ${measured.materials})`);
+    console.log(`Textures:  ${measured.textures.length}${largest > 0 ? ` (largest side: ${largest} px)` : ""}`);
+    console.log(`Colliders: ${colliderCount > 0 ? colliderCount : "none declared"}`);
+    console.log(`glTF:      pass (validator warnings: ${validation.issues.numWarnings})`);
+    for (const item of issues) {
+      console.log(`${item.severity === "error" ? "Error" : "Warning"}: ${item.code} — ${item.message}`);
+      if (item.fix) console.log(`  Fix: ${item.fix}`);
+    }
+    for (const message of validation.issues.messages.filter((item) => item.severity === 1).slice(0, 3)) {
+      console.log(`Warning: ${message.code} — ${message.message}`);
+    }
+  }
+  if (failed) process.exitCode = 5;
+}
+
+async function readRules(path: string): Promise<CheckRules> {
+  try {
+    return parseRules(JSON.parse(await readFile(path, "utf8")));
+  } catch (error) {
+    throw new CliError(`The rules file is not valid: ${path}\n${errorMessage(error)}`, "RULES_INVALID", 2);
+  }
+}
+
+async function readSidecarColliders(path: string): Promise<Record<string, { data?: unknown }>> {
+  if (!(await exists(path))) return {};
+  try {
+    const sidecar = JSON.parse(await readFile(path, "utf8")) as { runtime?: { colliders?: Record<string, { data?: unknown }> } };
+    return sidecar.runtime?.colliders ?? {};
+  } catch (error) {
+    throw new CliError(`The asset sidecar is not valid JSON: ${path}\n${errorMessage(error)}`, "SIDECAR_INVALID", 3);
+  }
+}
+
+async function validateGlb(glb: Uint8Array, uri: string): Promise<ValidationReport> {
+  let validation: ValidationReport;
+  try {
+    validation = await validateBytes(new Uint8Array(glb), { uri });
+  } catch (error) {
+    throw new CliError(`Khronos glTF validation could not run.\n${errorMessage(error)}`, "GLTF_VALIDATION_FAILED", 6);
+  }
+  if (validation.issues.numErrors > 0) {
+    const issues = validation.issues.messages
+      .filter((message) => message.severity === 0)
+      .map<Issue>((message) => ({ severity: "error", code: message.code, message: message.message }));
+    throw new CliError(
+      `Khronos glTF validation failed:\n${issues.map(formatIssue).join("\n")}`,
+      "GLTF_VALIDATION_FAILED",
+      6,
+      issues,
+    );
+  }
+  return validation;
+}
+
+function gltfSummary(validation: ValidationReport): Record<string, unknown> {
+  return {
+    errors: validation.issues.numErrors,
+    warnings: validation.issues.numWarnings,
+    infos: validation.issues.numInfos,
+    hints: validation.issues.numHints,
+    messages: validation.issues.messages,
+  };
 }
 
 async function exportAsset(options: Options): Promise<void> {
@@ -117,7 +236,8 @@ async function exportAsset(options: Options): Promise<void> {
     await browser.close();
   }
 
-  const blockers = browserResult.issues.filter((item) => item.severity === "error");
+  const colliderIssues = options.target === "unity" ? auditColliders(browserResult.runtime.colliders) : [];
+  const blockers = [...browserResult.issues, ...colliderIssues].filter((item) => item.severity === "error");
   if (blockers.length > 0 || !browserResult.glbBase64) {
     throw new CliError(
       `Export blocked:\n${blockers.map(formatIssue).join("\n")}`,
@@ -128,23 +248,8 @@ async function exportAsset(options: Options): Promise<void> {
   }
 
   const glb = Buffer.from(browserResult.glbBase64, "base64");
-  let validation: Awaited<ReturnType<typeof validateBytes>>;
-  try {
-    validation = await validateBytes(new Uint8Array(glb), { uri: basename(paths.glb) });
-  } catch (error) {
-    throw new CliError(`Khronos glTF validation could not run.\n${errorMessage(error)}`, "GLTF_VALIDATION_FAILED", 6);
-  }
-  if (validation.issues.numErrors > 0) {
-    const issues = validation.issues.messages
-      .filter((message) => message.severity === 0)
-      .map<Issue>((message) => ({ severity: "error", code: message.code, message: message.message }));
-    throw new CliError(
-      `Khronos glTF validation failed:\n${issues.map(formatIssue).join("\n")}`,
-      "GLTF_VALIDATION_FAILED",
-      6,
-      issues,
-    );
-  }
+  const validation = await validateGlb(glb, basename(paths.glb));
+  const issues = [...browserResult.issues, ...colliderIssues, ...judge(await measureGlb(glb))];
 
   const tempDir = await mkdtemp(join(outputDir, ".threeport-"));
   try {
@@ -176,7 +281,7 @@ async function exportAsset(options: Options): Promise<void> {
       },
       runtime: browserResult.runtime,
     };
-    const warningCount = browserResult.issues.filter((item) => item.severity === "warning").length
+    const warningCount = issues.filter((item) => item.severity === "warning").length
       + validation.issues.numWarnings;
     const report = {
       schemaVersion: "0.1",
@@ -191,15 +296,9 @@ async function exportAsset(options: Options): Promise<void> {
         sha256: createHash("sha256").update(glb).digest("hex"),
       },
       audit: browserResult.audit,
-      issues: browserResult.issues,
+      issues,
       validation: {
-        gltf: {
-          errors: validation.issues.numErrors,
-          warnings: validation.issues.numWarnings,
-          infos: validation.issues.numInfos,
-          hints: validation.issues.numHints,
-          messages: validation.issues.messages,
-        },
+        gltf: gltfSummary(validation),
         blender,
       },
     };
@@ -225,7 +324,7 @@ async function exportAsset(options: Options): Promise<void> {
       console.log(`Asset:   ${paths.asset}`);
       console.log(`Report:  ${paths.report}`);
       console.log(`Checks:  glTF pass; Blender ${String(blender.status)}`);
-      for (const item of browserResult.issues.slice(0, 3)) {
+      for (const item of issues.slice(0, 3)) {
         console.log(`Warning: ${item.code} — ${item.message}`);
         if (item.fix) console.log(`Fix:     ${item.fix}`);
       }
@@ -430,7 +529,7 @@ function runProcess(command: string, args: string[], timeoutMs: number): Promise
 
 function parseArgs(args: string[]): Options {
   const command = args.shift();
-  if (command !== "export") throw usageError(`Unknown command '${command ?? ""}'. Use export or doctor.`);
+  if (command !== "export") throw usageError(`Unknown command '${command ?? ""}'. Use export, check, or doctor.`);
   const input = args.shift();
   if (!input || input.startsWith("--")) throw usageError("export requires an input .ts or .js module.");
   const { values, switches } = parseFlags(args, new Set([
@@ -463,6 +562,14 @@ function parseArgs(args: string[]): Options {
     overwrite: switches.has("--overwrite"),
     json: switches.has("--json"),
   };
+}
+
+function parseCheckArgs(args: string[]): CheckOptions {
+  const input = args.shift();
+  if (!input || input.startsWith("--")) throw usageError("check requires an input .glb file.");
+  const { values, switches } = parseFlags(args, new Set(["--rules"]), new Set(["--json"]));
+  const rules = values.get("--rules");
+  return { input, ...(rules ? { rules } : {}), json: switches.has("--json") };
 }
 
 function parseDoctorArgs(args: string[]): DoctorOptions {
@@ -527,6 +634,7 @@ function help(): string {
 
 Usage:
   threeport export <module.ts> [options]
+  threeport check <model.glb> [options]
   threeport doctor [options]
 
 Export options:
@@ -538,6 +646,10 @@ Export options:
   --browser-executable <path>   Chrome/Edge/Chromium executable
   --blender-executable <path>   Also perform a real Blender background import
   --overwrite                   Replace the complete existing output set
+  --json                        Print one JSON result to stdout
+
+Check options:
+  --rules <rules.json>          Project rules for size, pivot, limits, and colliders
   --json                        Print one JSON result to stdout
 
 Global options:
@@ -560,7 +672,7 @@ main().catch((error: unknown) => {
       status: "error",
       source: args[0] === "export"
         ? { input, factory: factoryIndex >= 0 ? args[factoryIndex + 1] ?? null : "createModel" }
-        : null,
+        : args[0] === "check" && args[1] && !args[1].startsWith("--") ? { input: resolve(args[1]) } : null,
       error: { code: failure.code, message: failure.message, exitCode: failure.exitCode },
       issues: failure.issues.length > 0
         ? failure.issues

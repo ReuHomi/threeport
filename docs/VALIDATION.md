@@ -164,7 +164,7 @@ The assertion helper used to inspect the generated Prefab lives only in the disp
 
 ## External GLB Unity import smoke test
 
-On 2026-08-24, a user-supplied Blender-authored GLB was checked through the same target-side path. This 12,350,880-byte file was not produced by threeport, so the result validates the Unity/glTFast import route rather than threeport's factory export path.
+On 2026-08-24, a user-supplied GLB was checked through the same target-side path. The file is AI-generated and was exported through Blender. This 12,350,880-byte file was not produced by threeport, so the result validates the Unity/glTFast import route rather than threeport's factory export path.
 
 Khronos validation completed with 0 errors and 1 warning: the material used a normal map but the source primitive did not include tangents. Unity glTFast generated a complete tangent array during import.
 
@@ -189,6 +189,17 @@ Khronos validation completed with 0 errors and 1 warning: the material used a no
 ```
 
 The CLI result proves structural Editor import. It does not prove visual equivalence under a particular render pipeline. Since X is the longest axis in both the source GLB and Unity bounds, an upright-use assumption should be checked visually rather than silently corrected by the pipeline.
+
+### `threeport check` on the same sample
+
+On 2026-12-24, `threeport check` was run on a GLB with the same byte, vertex, and triangle counts. The August file hash was not recorded, so a byte-identical match is not proven. The earlier format and import checks reported no usability problem. `check` with no rules file reported two:
+
+| Code | Measured |
+|---|---|
+| `SIZE_LOOKS_NORMALIZED` | longest side 1.9 m, origin at the exact center |
+| `PIVOT_AT_CENTER` | 0.382 m below the floor when placed at Y = 0 |
+
+`check` did not detect that the 2048 × 2048 emissive texture is fully black, or judge whether the shape matches the requested subject. Both need a pixel or visual check.
 
 ## Not verified
 
