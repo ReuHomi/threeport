@@ -166,6 +166,35 @@ threeport check .\prop.glb --rules .\examples\prop-rules.json --json
 
 `export`도 완성된 GLB에 같은 기본 검사를 적용합니다.
 
+## GLB 자동 수정
+
+`fix`는 `check`가 찾은 문제를 고친 새 GLB를 만듭니다. 원본 파일은 바꾸지 않습니다. `check`와 같은 규칙 파일을 사용하며, 브라우저가 필요합니다.
+
+```powershell
+threeport fix .\prop.glb --rules .\examples\prop-rules.json --out-dir .\fixed
+```
+
+```text
+prop.glb           수정한 모델
+prop.fix.json      적용한 수정, 수정 전후 측정값, 남은 문제
+prop.compare.png   네 방향에서 본 수정 전후 비교
+```
+
+| 수정 | 조건 |
+|---|---|
+| 원점 이동 | `check`가 원점 문제를 보고한 경우. `pivot`이 `center`이면 정중앙, 그 외에는 바닥 중앙 |
+| 크기 조정 | `size`를 선언한 경우에만 |
+| 삼각형 축소 | `maxTriangles` 또는 기본값 50,000개를 넘는 경우 |
+| 텍스처 축소 | `maxTextureSize` 또는 기본값 2048px을 넘는 경우 |
+| 발광 텍스처 제거 | 눈에 보이지 않을 만큼 어두운 경우 |
+
+- 원본의 5%를 넘게 모양이 바뀌어야 한다면 삼각형 축소를 중간에 멈추고, 남은 문제로 보고합니다.
+- `fix`가 고치지 못한 문제는 결과에 남습니다. 선언한 규칙을 여전히 어기면 파일을 만들고도 종료 코드 5를 반환합니다.
+- 고칠 문제가 없으면 파일을 만들지 않습니다.
+- skin이나 animation이 있는 GLB, 보존할 수 없는 glTF 확장이 있는 GLB, `.asset.json`이 함께 있는 GLB는 차단합니다.
+- 재질 병합과 collider 생성은 하지 않습니다.
+- 비교 이미지는 Three.js로 렌더링합니다. Unity 화면과 같다는 증거는 아닙니다.
+
 ## 입력 계약
 
 입력은 인자 없이 `THREE.Object3D`를 반환하는 로컬 TypeScript/JavaScript 모듈입니다.
@@ -229,6 +258,7 @@ threeport export .\generated\MagicWandModel.ts `
 ```text
 threeport export <module.ts> [options]
 threeport check <model.glb> [--rules <rules.json>] [--json]
+threeport fix <model.glb> [--rules <rules.json>] [--out-dir <path>] [--name <name>] [--overwrite] [--json]
 threeport doctor [options]
 
 --factory <name>                   factory export 이름, 기본 createModel
@@ -315,7 +345,7 @@ threeport export .\crate.ts --factory createCrate --json
 | 2 | 명령/인자 오류 |
 | 3 | 입력 파일, 번들, factory 실행 오류 |
 | 4 | 브라우저 실행 오류 |
-| 5 | 호환성 audit 차단 또는 `check` 규칙 위반 |
+| 5 | 호환성 audit 차단, `check` 규칙 위반, 또는 `fix` 차단·미해결 |
 | 6 | Khronos validator 오류 |
 | 7 | Blender 오류 |
 | 8 | 기존 출력 존재 |
@@ -480,6 +510,7 @@ npm test
 8. 구조화된 사용법 오류와 warning
 9. `doctor` 브라우저 실행
 10. `check`의 측정값, 규칙 판정, 종료 코드
+11. `fix`의 수정 결과, 원본 보존, 남은 문제 보고
 
 빌드 성공, GLB 표준 성공, Blender 실제 임포트, Unity 실제 임포트는 서로 다른 증거입니다. 현재 환경의 실제 결과는 [docs/VALIDATION.md](docs/VALIDATION.md)에 따로 기록되어 있습니다.
 

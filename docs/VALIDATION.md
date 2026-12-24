@@ -213,6 +213,18 @@ Goal: 10 samples. Decision rule: stop the new direction if `check` finds useful 
 
 Result at 2026-12-24: useful problems in 3 of 3 samples.
 
+### `threeport fix` on the same samples
+
+No rules file was used. The Khronos validator reported 0 errors for each output. The comparison images were inspected and showed no visible damage at that distance.
+
+| Sample | Corrections | Triangles | File size |
+|---|---|---:|---:|
+| 1 | black emissive texture removed, origin moved | 30,439 → 30,439 | 12.4 → 12.3 MB |
+| 2 | almost black emissive texture removed, origin moved | 31,223 → 31,223 | 12.8 → 12.8 MB |
+| 3 | triangles reduced (estimated shape error 0.38%), 4096 px textures resized to 2048 px, origin moved | 1,984,084 → 50,000 | 59.4 → 3.0 MB |
+
+The corrected files were not imported into Unity or Blender. This environment has neither application.
+
 ## Not verified
 
 - visual pixel comparison between Three.js, Blender, and Unity;

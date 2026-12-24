@@ -25,21 +25,29 @@ export type Measurements = {
   bounds: { min: Vector3; max: Vector3; size: Vector3 } | null;
 };
 
-const DEFAULTS = { maxTriangles: 50_000, maxMaterials: 8, maxTextureSize: 2048 };
+export const DEFAULTS = { maxTriangles: 50_000, maxMaterials: 8, maxTextureSize: 2048 };
 const DEFAULT_SIZE_TOLERANCE = 0.05;
 const PIVOT_TOLERANCE = 0.02;
 const AXES: Axis[] = ["x", "y", "z"];
 const UNITY_COLLIDERS = ["box", "sphere", "capsule"];
 
-export async function measureGlb(glb: Uint8Array): Promise<Measurements> {
-  const document = await new NodeIO()
-    .setLogger(new Logger(Logger.Verbosity.SILENT))
-    .registerExtensions(ALL_EXTENSIONS)
-    .readBinary(glb);
-  return measureDocument(document);
+export function createIO(): NodeIO {
+  return new NodeIO().setLogger(new Logger(Logger.Verbosity.SILENT)).registerExtensions(ALL_EXTENSIONS);
 }
 
-function measureDocument(document: Document): Measurements {
+export async function measureGlb(glb: Uint8Array): Promise<Measurements> {
+  return measureDocument(await createIO().readBinary(glb));
+}
+
+/** Lists extensions that the reader ignores. A rewrite of the file would remove their data. */
+export function unknownExtensions(glb: Uint8Array): string[] {
+  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true)))) as { extensionsUsed?: string[] };
+  const known = new Set<string>(ALL_EXTENSIONS.map((extension) => extension.EXTENSION_NAME));
+  return (json.extensionsUsed ?? []).filter((name) => !known.has(name));
+}
+
+export function measureDocument(document: Document): Measurements {
   const root = document.getRoot();
   const scene = root.getDefaultScene() ?? root.listScenes()[0];
   let meshes = 0;

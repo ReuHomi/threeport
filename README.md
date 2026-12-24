@@ -145,6 +145,35 @@ Write only the values that your project decided in the rules file. All rules are
 
 `export` applies the same default checks to the GLB that it writes.
 
+## Fix a GLB
+
+`fix` writes a new GLB that corrects the problems that `check` finds. It does not change the input file. It uses the same rules file as `check`. It needs a browser.
+
+```powershell
+threeport fix .\prop.glb --rules .\examples\prop-rules.json --out-dir .\fixed
+```
+
+```text
+prop.glb           corrected model
+prop.fix.json      applied corrections, measurements before and after, remaining problems
+prop.compare.png   the model before and after, from four sides
+```
+
+| Correction | Condition |
+|---|---|
+| move the origin | `check` reports a pivot problem; the origin moves to the center if `pivot` is `center`, or to the bottom center |
+| scale the model | only if you declare `size` |
+| reduce triangles | the count is above `maxTriangles`, or above the default of 50,000 |
+| resize textures | a side is above `maxTextureSize`, or above the default of 2048 pixels |
+| remove an emissive texture | the texture is too dark to see |
+
+- `fix` stops the triangle reduction if the shape would change by more than 5%. It then reports the remaining problem.
+- The result shows the problems that `fix` did not solve. If a declared rule is still broken, `fix` writes the files and the exit code is 5.
+- If there is nothing to correct, `fix` does not write files.
+- `fix` blocks a GLB that has a skin, an animation, a glTF extension that it cannot keep, or an `.asset.json` file next to it.
+- `fix` does not merge materials and does not make colliders.
+- Three.js renders the comparison image. The image does not prove the result in Unity.
+
 ## Input contract
 
 The input is a local TypeScript or JavaScript module exporting a zero-argument factory:
@@ -206,6 +235,7 @@ threeport does not require `sculptRuntime`; ordinary Three.js factories still ex
 ```text
 threeport export <module.ts> [options]
 threeport check <model.glb> [--rules <rules.json>] [--json]
+threeport fix <model.glb> [--rules <rules.json>] [--out-dir <path>] [--name <name>] [--overwrite] [--json]
 threeport doctor [options]
 
 --factory <name>                   exported factory name; default createModel
@@ -387,7 +417,8 @@ The integration tests:
 6. confirm safe overwrite and default overwrite refusal;
 7. confirm structured usage/blocker errors and factory candidate hints;
 8. confirm warning fixes and the doctor command;
-9. confirm `check` measurements, rule results, and exit codes.
+9. confirm `check` measurements, rule results, and exit codes;
+10. confirm `fix` corrections, an unchanged input file, and the report of remaining problems.
 
 CI installs Playwright Chromium and runs the same test on Node 22.
 
