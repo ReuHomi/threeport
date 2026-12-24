@@ -11,6 +11,7 @@ import { validateBytes, type ValidationReport } from "gltf-validator";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { BrowserExportResult, Issue, Target } from "./browser.js";
 import { auditColliders, createIO, judge, measureDocument, measureGlb, parseRules, unknownExtensions, type CheckRules, type Measurements } from "./check.js";
+import { addCollider, COLLIDER_CHOICES, fitCollider, type ColliderChoice, type FittedCollider } from "./collider.js";
 import { applyTextures, findBlockers, place, planTextures, simplify, type AppliedFix, type TextureJob, type TextureResult } from "./fix.js";
 
 const require = createRequire(import.meta.url);
@@ -44,6 +45,7 @@ type CheckOptions = {
 type FixOptions = CheckOptions & {
   outDir: string;
   name: string;
+  collider?: ColliderChoice;
   browserExecutable?: string;
   overwrite: boolean;
 };
@@ -114,7 +116,7 @@ async function fixGlb(options: FixOptions): Promise<void> {
   const { input, glb, measured: before } = await readGlb(options.input);
   if (await exists(sidecarPath(input))) {
     throw new CliError(
-      `This GLB has an asset sidecar: ${sidecarPath(input)}\nIts node paths and colliders would no longer match. Correct the source model and export it again.`,
+      `This GLB has an asset sidecar: ${sidecarPath(input)}\nIts node paths and colliders would no longer match. Use the original model as the input: export it again, or run fix on the first GLB.`,
       "FIX_SIDECAR_UNSUPPORTED",
       5,
     );
@@ -123,7 +125,8 @@ async function fixGlb(options: FixOptions): Promise<void> {
   const outputDir = resolve(options.outDir);
   const paths = {
     glb: join(outputDir, `${options.name}.glb`),
-    report: join(outputDir, `${options.name}.fix.json`),
+    asset: join(outputDir, `${options.name}.asset.json`),
+    report: join(outputDir, `${options.name}.report.json`),
     preview: join(outputDir, `${options.name}.compare.png`),
   };
   if (paths.glb === input) throw usageError("fix does not replace the input file. Use a different --out-dir or --name.");
@@ -140,13 +143,27 @@ async function fixGlb(options: FixOptions): Promise<void> {
   const applied: AppliedFix[] = [];
   let output: Buffer;
   let preview: Buffer | undefined;
-  const previewIssues: Issue[] = [];
+  const fixIssues: Issue[] = [];
+  let runtime: Record<string, unknown> | undefined;
+  const colliderChoice = options.collider ?? (rules.requireCollider ? "auto" : undefined);
   try {
     const served = new Map<string, Buffer>(images.map((image, index) => [`/texture-${index}`, image]));
     const page = await openToolPage(browser, served);
     applied.push(...applyTextures(document, await processTextures(page, jobs)));
     applied.push(...await simplify(document, rules));
     applied.push(...place(document, rules, issuesBefore, options.name));
+    let collider: FittedCollider | null = null;
+    if (colliderChoice) {
+      collider = fitCollider(document, colliderChoice);
+      if (collider) {
+        const added = addCollider(document, collider, options.name);
+        runtime = added.runtime;
+        applied.push(added.applied);
+        fixIssues.push(...added.issues);
+      } else {
+        fixIssues.push({ severity: "warning", code: "COLLIDER_NOT_ADDED", message: "A collider was not added, because the bounds could not be measured.", fix: "Convert GPU instances to ordinary meshes and run fix again." });
+      }
+    }
 
     if (applied.length > 0) {
       output = Buffer.from(await createIO().writeBinary(document));
@@ -156,9 +173,10 @@ async function fixGlb(options: FixOptions): Promise<void> {
         preview = Buffer.from(await page.evaluate((rows) => (globalThis as unknown as ToolPage).threeportPage.renderComparison(rows), [
           { url: "/before.glb", label: label("Before", before.triangles, glb.byteLength) },
           { url: "/after.glb", label: label("After", measureDocument(document).triangles, output.byteLength) },
+          ...(collider ? [{ url: "/after.glb", label: `Collider: ${collider.shape.type}`, collider }] : []),
         ]), "base64");
       } catch (error) {
-        previewIssues.push({ severity: "warning", code: "PREVIEW_FAILED", message: `The comparison image could not be made. ${errorMessage(error).split("\n")[0]}`, fix: "Compare the two GLB files in a viewer." });
+        fixIssues.push({ severity: "warning", code: "PREVIEW_FAILED", message: `The comparison image could not be made. ${errorMessage(error).split("\n")[0]}`, fix: "Compare the two GLB files in a viewer." });
       }
     } else {
       output = glb;
@@ -169,7 +187,7 @@ async function fixGlb(options: FixOptions): Promise<void> {
 
   const validation = await validateGlb(output, basename(paths.glb));
   const after = await measureGlb(output);
-  const remaining = [...judge(after, rules), ...previewIssues];
+  const remaining = [...judge(after, rules, runtime ? 1 : 0), ...fixIssues];
   // The pivot correction hides the pattern that this warning looks for, but the real size is still unknown.
   if (issuesBefore.some((item) => item.code === "SIZE_LOOKS_NORMALIZED") && !remaining.some((item) => item.code === "SIZE_LOOKS_NORMALIZED")) {
     const longest = Math.max(...(after.bounds?.size ?? [0]));
@@ -177,11 +195,14 @@ async function fixGlb(options: FixOptions): Promise<void> {
   }
   const failed = remaining.some((item) => item.severity === "error");
   const status = failed ? "error" : remaining.length > 0 || validation.issues.numWarnings > 0 ? "warning" : "pass";
+  const generatedAt = new Date().toISOString();
   const report = {
     schemaVersion: "0.1",
+    generatedAt,
     status,
+    target: "unity",
     source: { input, rules: options.rules ? resolve(options.rules) : null, bytes: glb.byteLength, sha256: createHash("sha256").update(glb).digest("hex") },
-    outputs: applied.length > 0 ? { glb: paths.glb, report: paths.report, preview: preview ? paths.preview : null } : null,
+    outputs: applied.length > 0 ? { glb: paths.glb, asset: runtime ? paths.asset : null, report: paths.report, preview: preview ? paths.preview : null } : null,
     artifact: { file: basename(paths.glb), bytes: output.byteLength, sha256: createHash("sha256").update(output).digest("hex") },
     applied,
     before: { measured: before, issues: issuesBefore },
@@ -190,20 +211,36 @@ async function fixGlb(options: FixOptions): Promise<void> {
     validation: { gltf: gltfSummary(validation) },
   };
 
+  // The Unity package reads this file together with the GLB and the report to build a Prefab.
+  const asset = runtime && {
+    schemaVersion: "0.1",
+    generatedAt,
+    source: { input },
+    target: "unity",
+    coordinates: { handedness: "right", upAxis: "Y", unit: "meter", metersPerSourceUnit: 1 },
+    runtime,
+  };
+
   if (applied.length > 0) {
     await mkdir(outputDir, { recursive: true });
     const tempDir = await mkdtemp(join(outputDir, ".threeport-"));
     try {
       const pairs: Array<[string, string]> = [];
-      for (const [path, content] of [[paths.glb, output], [paths.report, `${JSON.stringify(report, null, 2)}\n`], [paths.preview, preview]] as const) {
+      for (const [path, content] of [
+        [paths.glb, output],
+        [paths.asset, asset && `${JSON.stringify(asset, null, 2)}\n`],
+        [paths.report, `${JSON.stringify(report, null, 2)}\n`],
+        [paths.preview, preview],
+      ] as const) {
         if (content === undefined) continue;
         const temporary = join(tempDir, basename(path));
         await writeFile(temporary, content);
         pairs.push([temporary, path]);
       }
       await commitOutputs(pairs, tempDir, options.overwrite);
-      // An old image next to new results would show the wrong model.
+      // An old image or sidecar next to new results would describe the wrong model.
       if (!preview) await rm(paths.preview, { force: true });
+      if (!asset) await rm(paths.asset, { force: true });
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }
@@ -218,11 +255,13 @@ async function fixGlb(options: FixOptions): Promise<void> {
     if (applied.length > 0) {
       console.log(`File size: ${(glb.byteLength / 1e6).toFixed(1)} MB → ${(output.byteLength / 1e6).toFixed(1)} MB`);
       console.log(`GLB:       ${paths.glb}`);
+      if (asset) console.log(`Asset:     ${paths.asset}`);
       console.log(`Report:    ${paths.report}`);
       if (preview) console.log(`Preview:   ${paths.preview}`);
     }
     console.log(`glTF:      pass (validator warnings: ${validation.issues.numWarnings})`);
     for (const item of remaining) printIssue(item);
+    if (asset && !failed) console.log("Next:      Copy the GLB, asset JSON, and report JSON into Unity Assets/, select the GLB, then run Assets → threeport → Build Unity Prefab from GLB.");
   }
   if (failed) process.exitCode = 5;
 }
@@ -752,14 +791,17 @@ function parseCheckArgs(args: string[]): CheckOptions {
 function parseFixArgs(args: string[]): FixOptions {
   const input = args.shift();
   if (!input || input.startsWith("--")) throw usageError("fix requires an input .glb file.");
-  const { values, switches } = parseFlags(args, new Set(["--rules", "--out-dir", "--name", "--browser-executable"]), new Set(["--overwrite", "--json"]));
+  const { values, switches } = parseFlags(args, new Set(["--rules", "--out-dir", "--name", "--collider", "--browser-executable"]), new Set(["--overwrite", "--json"]));
   const rules = values.get("--rules");
   const browserExecutable = values.get("--browser-executable");
+  const collider = values.get("--collider") as ColliderChoice | undefined;
+  if (collider && !COLLIDER_CHOICES.includes(collider)) throw usageError(`--collider must be ${COLLIDER_CHOICES.join(", ")}.`);
   return {
     input,
     ...(rules ? { rules } : {}),
     outDir: values.get("--out-dir") ?? "threeport-out",
     name: outputName(values, input),
+    ...(collider ? { collider } : {}),
     ...(browserExecutable ? { browserExecutable } : {}),
     overwrite: switches.has("--overwrite"),
     json: switches.has("--json"),
@@ -857,6 +899,7 @@ Check options:
 
 Fix options (writes a corrected copy; the input file does not change):
   --rules <rules.json>          Project rules; the size changes only if 'size' is declared
+  --collider <auto|box|sphere|capsule>  Add one collider that contains the model
   --out-dir <path>              Output directory (default: threeport-out)
   --name <name>                 Output base name (default: input file name)
   --browser-executable <path>   Chrome/Edge/Chromium executable

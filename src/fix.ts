@@ -1,4 +1,4 @@
-import type { Document, Primitive, Texture } from "@gltf-transform/core";
+import type { Document, Node, Primitive, Texture } from "@gltf-transform/core";
 import type { EmissiveStrength } from "@gltf-transform/extensions";
 import { MeshoptSimplifier } from "meshoptimizer";
 import type { Issue } from "./browser.js";
@@ -196,19 +196,31 @@ export function place(document: Document, rules: CheckRules, issues: Issue[], ro
   }
   if (applied.length === 0) return applied;
 
-  // An importer can use a single top node as the prefab root and overwrite its position.
-  // The new root stays at zero, so the correction on its children is safe.
-  const root = document.createNode(rootName);
-  for (const child of scene.listChildren()) {
+  for (const child of ensureRoot(document, rootName).listChildren()) {
     const [x, y, z] = child.getTranslation();
     const [sx, sy, sz] = child.getScale();
     child.setTranslation([(x + offset[0]) * scale, (y + offset[1]) * scale, (z + offset[2]) * scale]);
     child.setScale([sx * scale, sy * scale, sz * scale]);
+  }
+  return applied;
+}
+
+/**
+ * Returns a single empty top node that stays at zero. An importer can use a single top node as the
+ * prefab root and overwrite its position, so corrections go on the children of this node.
+ */
+export function ensureRoot(document: Document, name: string): Node {
+  const scene = document.getRoot().getDefaultScene() ?? document.getRoot().listScenes()[0] ?? document.createScene();
+  const children = scene.listChildren();
+  const [first] = children;
+  if (first && children.length === 1 && !first.getMesh() && first.getMatrix().every((value, index) => value === (index % 5 === 0 ? 1 : 0))) return first;
+  const root = document.createNode(name);
+  for (const child of children) {
     scene.removeChild(child);
     root.addChild(child);
   }
   scene.addChild(root);
-  return applied;
+  return root;
 }
 
 function srgbToLinear(value: number): number {

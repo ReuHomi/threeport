@@ -11,7 +11,7 @@
 AI tools make a model quickly. The file is often not ready for a game: it has too many triangles, no real size, an origin in the middle of the model, or textures that do nothing. A format validator does not report these problems, because the file is valid.
 
 - `check` measures a GLB and compares it with the rules of your project.
-- `fix` writes a corrected copy, a report, and a before/after image. The input file does not change.
+- `fix` writes a corrected copy, a report, and a before/after image. It can also add a collider. The input file does not change.
 - `export` makes a GLB from a Three.js model factory, and keeps sockets and colliders for a Unity Prefab.
 
 threeport works with a GLB from any tool. It runs locally. It needs no account, API key, or upload.
@@ -20,7 +20,7 @@ threeport works with a GLB from any tool. It runs locally. It needs no account, 
 
 ## Quick start
 
-threeport is not on npm yet. Build it from source:
+Build threeport from source:
 
 ```bash
 git clone https://github.com/reuhomi/threeport.git
@@ -150,8 +150,9 @@ threeport fix .\prop.glb --rules .\examples\prop-rules.json --out-dir .\fixed
 
 ```text
 prop.glb           corrected model
-prop.fix.json      applied corrections, measurements before and after, remaining problems
+prop.report.json   applied corrections, measurements before and after, remaining problems
 prop.compare.png   the model before and after, from four sides
+prop.asset.json    collider data for the Unity package, only if fix adds a collider
 ```
 
 | Correction | Condition |
@@ -161,13 +162,32 @@ prop.compare.png   the model before and after, from four sides
 | reduce triangles | the count is above `maxTriangles`, or above the default of 50,000 |
 | resize textures | a side is above `maxTextureSize`, or above the default of 2048 pixels |
 | remove an emissive texture | the texture is too dark to see |
+| add a collider | only if you use `--collider` or declare `requireCollider` |
 
 - `fix` stops the triangle reduction if the shape would change by more than 5%. It then reports the remaining problem.
 - The result shows the problems that `fix` did not solve. If a declared rule is still broken, `fix` writes the files and the exit code is 5.
 - If there is nothing to correct, `fix` does not write files.
 - `fix` blocks a GLB that has a skin, an animation, a glTF extension that it cannot keep, or an `.asset.json` file next to it.
-- `fix` does not merge materials and does not make colliders.
+- `fix` does not merge materials.
 - Three.js renders the comparison image. The image does not prove the result in Unity.
+
+### Add a collider
+
+`--collider` adds one collider that contains the full model. The comparison image shows it in a third row.
+
+```powershell
+threeport fix .\prop.glb --collider auto --out-dir .\fixed
+```
+
+| Value | Result |
+|---|---|
+| `auto` | the box, sphere, or capsule with the smallest volume, but not one that extends below the model |
+| `box`, `sphere`, `capsule` | the type that you select |
+
+- `COLLIDER_LOOSE`: the model fills less than 35% of the collider. Other objects can hit empty space. A bust or a chair often has this problem.
+- `COLLIDER_BELOW_MODEL`: the collider extends below the model, so the model cannot stand on a floor.
+- threeport does not make several colliders, mesh colliders, or a Rigidbody.
+- A GLB file does not contain the collider. To get it in Unity, copy the GLB, `.asset.json`, and `.report.json` together, and [build the Prefab](#unity-workflow).
 
 ## Export from Three.js code
 
@@ -260,13 +280,14 @@ threeport does not require `sculptRuntime`; ordinary Three.js factories still ex
 ```text
 threeport export <module.ts> [options]
 threeport check <model.glb> [--rules <rules.json>] [--json]
-threeport fix <model.glb> [--rules <rules.json>] [--out-dir <path>] [--name <name>] [--overwrite] [--json]
+threeport fix <model.glb> [--rules <rules.json>] [--collider <type>] [--out-dir <path>] [--name <name>] [--overwrite] [--json]
 threeport doctor [options]
 
 --factory <name>                   exported factory name; default createModel
 --target <unity|blender|portable>  compatibility profile; default unity
 --out-dir <path>                   output directory; default threeport-out
 --name <name>                      output base name; default input file name
+--collider <auto|box|sphere|capsule>  fix only: add one collider
 --meters-per-unit <number>         physical calibration; default 1
 --browser-executable <path>        explicit Chrome/Edge/Chromium executable
 --blender-executable <path>        also perform a real Blender import check
@@ -443,7 +464,8 @@ The integration tests:
 7. confirm structured usage/blocker errors and factory candidate hints;
 8. confirm warning fixes and the doctor command;
 9. confirm `check` measurements, rule results, and exit codes;
-10. confirm `fix` corrections, an unchanged input file, and the report of remaining problems.
+10. confirm `fix` corrections, an unchanged input file, and the report of remaining problems;
+11. confirm that each collider contains the model and that the output files match the Unity package contract.
 
 CI installs Playwright Chromium and runs the same test on Node 22.
 
@@ -456,12 +478,13 @@ The implementation is intentionally small:
 - `src/cli.ts` — arguments, browser orchestration, validation, optional Blender process, safe final writes
 - `src/check.ts` — GLB measurement, project rules, Unity collider contract
 - `src/fix.ts` — triangle, texture, origin, and scale corrections
+- `src/collider.ts` — box, sphere, and capsule fit, and the sidecar for the Unity package
 - `src/page.ts` — texture processing and the comparison image, in Chromium
 - `src/browser.ts` — Three.js audit, runtime extraction, `userData` sanitization, official GLB export
 - `unity/` — local Unity Editor package that validates the trio and restores sockets/primitive colliders into a unique Prefab
 - `scripts/blender_validate.py` — actual Blender import and structural report
 - `examples/img2threejs-prop.ts` — reproducible CanvasTexture + runtime metadata example
-- `tests/` — end-to-end CLI contracts and focused tests for `check` and `fix`
+- `tests/` — end-to-end CLI contracts and focused tests for `check`, `fix`, and colliders
 
 Read the Korean [product and technical plan](docs/PLAN.ko.md) for requirements, demand assumptions, trade-offs, release gates, and kill criteria.
 
@@ -483,10 +506,9 @@ The Unity package is a consumer, not a replacement GLB importer: glTFast imports
 The next work is demand-gated:
 
 1. a test with 10 real AI-generated models (3 are complete);
-2. primitive colliders for a GLB that has no sidecar;
-3. per-asset Unity CLI verification;
-4. batch/CI report diffs after teams show repeated use;
-5. material baking, skinning, and animation only after static props prove the wedge.
+2. per-asset Unity CLI verification;
+3. batch/CI report diffs after teams show repeated use;
+4. material baking, skinning, and animation only after static props prove the wedge.
 
 No hosted dashboard, account system, or plugin framework is planned until users repeatedly ask to share report history.
 
