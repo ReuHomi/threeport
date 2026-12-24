@@ -201,6 +201,18 @@ On 2026-12-24, `threeport check` was run on a GLB with the same byte, vertex, an
 
 `check` did not detect that the 2048 × 2048 emissive texture is fully black, or judge whether the shape matches the requested subject. Both need a pixel or visual check.
 
+### Real AI-generated samples
+
+Goal: 10 samples. Decision rule: stop the new direction if `check` finds useful problems in fewer than 5 samples. The files are user-supplied and are not in this repository. No rules file was used.
+
+| Sample | SHA-256 (first 12) | Generator field in the file | Triangles | Size (m) | Problems that `check` found | Problems that `check` missed |
+|---|---|---|---:|---|---|---|
+| 1 (the file above) | `4f7622d30d10` | Blender exporter | 30,439 | 1.9 × 0.761 × 0.92 | normalized size, centered origin | black 2048 px emissive texture |
+| 2 | `0d8c747383a3` | Blender exporter | 31,223 | 1.4 × 1.9 × 0.941 | normalized size, centered origin | almost black 2048 px emissive texture (maximum 13 of 255) |
+| 3 | `ce852f7a3b98` | tripo3d.ai | 1,984,084 | 0.215 × 0.2 × 0.221 | triangle count, 4096 px textures, centered origin | none known |
+
+Result at 2026-12-24: useful problems in 3 of 3 samples.
+
 ## Not verified
 
 - visual pixel comparison between Three.js, Blender, and Unity;

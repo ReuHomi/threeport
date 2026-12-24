@@ -42,6 +42,8 @@ test("treats declared rules as errors and gives the exact correction", async () 
   assert.match(issues[0].fix, /Scale the model by 0\.789/);
   assert.match(issues[1].fix, /Move the model by \(0, 0\.38, 0\) m/);
   assert.deepEqual(judge(measured, { size: { axis: "y", meters: 0.76 }, pivot: "center", requireCollider: true }, 1), []);
+  const noisy = judge(await measureGlb(await box({ size: [0.2, 0.2, 0.2], offset: [0.0000073, 0, 0.000016] })));
+  assert.match(noisy[0].fix, /Move the model by \(0, 0\.1, 0\) m/);
   assert.deepEqual(judge(measured, { size: { axis: "y", meters: 0.76 }, pivot: "any" }), []);
 });
 

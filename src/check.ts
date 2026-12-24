@@ -158,12 +158,12 @@ function judgePivot({ min, max, size }: { min: Vector3; max: Vector3; size: Vect
   const centeredXZ = Math.abs(center[0]) <= tolerance && Math.abs(center[2]) <= tolerance;
   const atBottom = centeredXZ && Math.abs(min[1]) <= tolerance;
   const atCenter = centeredXZ && Math.abs(center[1]) <= tolerance;
-  const toBottom = `Move the model by (${round(-center[0])}, ${round(-min[1])}, ${round(-center[2])}) m to put the origin at the bottom center. Do this before you scale it.`;
+  const toBottom = `Move the model by (${move(-center[0])}, ${move(-min[1])}, ${move(-center[2])}) m to put the origin at the bottom center. Do this before you scale it.`;
 
   if (rules.pivot === "bottom" && !atBottom) {
     issues.push(issue("error", "PIVOT_MISMATCH", "The rules require the origin at the bottom center of the model.", toBottom));
   } else if (rules.pivot === "center" && !atCenter) {
-    issues.push(issue("error", "PIVOT_MISMATCH", "The rules require the origin at the center of the model.", `Move the model by (${center.map((value) => round(-value)).join(", ")}) m. Do this before you scale it.`));
+    issues.push(issue("error", "PIVOT_MISMATCH", "The rules require the origin at the center of the model.", `Move the model by (${center.map((value) => move(-value)).join(", ")}) m. Do this before you scale it.`));
   } else if (!rules.pivot && min.some((value, index) => value > tolerance || (max[index] ?? 0) < -tolerance)) {
     issues.push(issue("warning", "PIVOT_OUTSIDE_MODEL", "The origin is outside the model. The model rotates around a distant point.", toBottom));
   } else if (!rules.pivot && atCenter && !atBottom) {
@@ -271,6 +271,11 @@ function near(value: number, target: number, tolerance: number): boolean {
 
 function round(value: number): string {
   return (Number(value.toPrecision(3)) + 0).toString();
+}
+
+/** Positions below 0.1 mm are export noise, not a correction. */
+function move(value: number): string {
+  return (Math.round(value * 10_000) / 10_000 + 0).toString();
 }
 
 function issue(severity: Severity, code: string, message: string, fix?: string): Issue {
