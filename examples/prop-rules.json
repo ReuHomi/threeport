@@ -1,0 +1,8 @@
+{
+  "size": { "axis": "y", "meters": 0.6, "tolerance": 0.05 },
+  "pivot": "bottom",
+  "maxTriangles": 20000,
+  "maxMaterials": 2,
+  "maxTextureSize": 1024,
+  "requireCollider": true
+}
